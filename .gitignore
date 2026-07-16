@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Env
+.env
+*.local
+
+# Build output
+dist/
+backend/dist/
+frontend/dist/
+
+# Logs
+*.log
+
+# Uploaded files (backend keeps the folder via its own .gitignore)
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# OS / editor
+.DS_Store
+.idea/

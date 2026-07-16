@@ -1,0 +1,256 @@
+// Prisma schema — Zanzibar property & construction admin
+// Docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ── Enums ──────────────────────────────────────────────────────────────────
+
+enum ListingType {
+  land
+  house
+}
+
+enum SellerType {
+  owner
+  dalali // broker/agent
+}
+
+// Moderation pipeline for a listing. Every listing starts `pending` and only
+// becomes publicly visible once an admin approves it. `sold` marks an approved
+// listing that has since been sold.
+enum ListingStatus {
+  pending
+  approved
+  rejected
+  sold
+}
+
+// Full skilled-trade taxonomy for the fundi directory.
+enum Trade {
+  builder
+  electrician
+  plumber
+  carpenter
+  painter
+  welder
+  tiler
+  ceiling_installer
+  aluminium_glass
+  ac_technician
+  cctv_installer
+  borehole_technician
+  architect
+  quantity_surveyor
+  interior_designer
+}
+
+enum AdminRole {
+  admin
+  superadmin
+}
+
+// Lifecycle of a customer's request to a fundi. The fundi accepts/rejects from
+// their mobile app; the admin oversees and can move any request along.
+enum FundiRequestStatus {
+  pending // customer submitted, awaiting the fundi's response
+  accepted // fundi accepted the job
+  rejected // fundi declined
+  completed // job finished
+  cancelled // customer or admin called it off
+}
+
+// Lifecycle of a buyer's request to view a property. The admin confirms a time
+// and marks it done afterwards.
+enum ViewingRequestStatus {
+  pending // buyer asked to view, awaiting admin scheduling
+  scheduled // admin confirmed a date/time
+  completed // the viewing happened
+  cancelled // called off by either side
+}
+
+// Lifecycle of a buyer lead (what someone is looking to buy). The admin works
+// it from a fresh lead through to a match.
+enum BuyerLeadStatus {
+  new // just submitted
+  matched // admin found a candidate listing
+  contacted // admin reached out to the buyer
+  closed // resolved (bought elsewhere, lost, or fulfilled)
+}
+
+// ── Models ─────────────────────────────────────────────────────────────────
+
+model Admin {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  name         String
+  passwordHash String    @map("password_hash")
+  role         AdminRole @default(admin)
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@map("admins")
+}
+
+// A customer (buyer / job-poster) account. Customers self-register from the
+// mobile app; their submissions (fundi/viewing requests, buyer leads) link back
+// here so they can track them. Admin-created rows keep only the denormalized
+// name/phone and have a null customerId.
+model Customer {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  phone        String
+  passwordHash String   @map("password_hash")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  fundiRequests   FundiRequest[]
+  viewingRequests ViewingRequest[]
+  buyerLeads      BuyerLead[]
+
+  @@map("customers")
+}
+
+model Listing {
+  id              String        @id @default(uuid())
+  listingType     ListingType   @map("listing_type")
+  title           String
+  price           Decimal       @db.Decimal(14, 2)
+  priceNegotiable Boolean       @default(false) @map("price_negotiable")
+  area            String // neighbourhood / shehia / district
+  size            String // free text, e.g. "600 sqm" / "3 bed, 2 bath"
+  description     String
+  sellerType      SellerType    @map("seller_type")
+  contactName     String        @map("contact_name")
+  contactPhone    String        @map("contact_phone")
+  status          ListingStatus @default(pending)
+  rejectionReason String?       @map("rejection_reason") // why an admin rejected it
+  photos          ListingPhoto[]
+  viewingRequests ViewingRequest[]
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  @@index([listingType])
+  @@index([status])
+  @@index([area])
+  @@map("listings")
+}
+
+// Ordered photos for a listing. `position` keeps the display order stable.
+model ListingPhoto {
+  id        String   @id @default(uuid())
+  listingId String   @map("listing_id")
+  listing   Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  key       String // storage key (local path or S3 object key)
+  position  Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([listingId])
+  @@map("listing_photos")
+}
+
+model Fundi {
+  id              String   @id @default(uuid())
+  name            String
+  trade           Trade
+  area            String
+  phone           String
+  photoKey        String?  @map("photo_key") // storage key, optional
+  yearsExperience Int      @default(0) @map("years_experience")
+  notes           String?
+  verified        Boolean  @default(false) // admin-verified for the trust marketplace
+  verifiedAt      DateTime? @map("verified_at")
+  // Free-text service tags this fundi offers within their trade, e.g. a builder
+  // might list ["Foundation", "Plastering (Palasta)", "Tiling"].
+  services        String[] @default([])
+  // Login credentials. Null until an admin provisions an account for this fundi
+  // (fundis never self-register — admins stay the gatekeeper of the directory).
+  email           String?  @unique
+  passwordHash    String?  @map("password_hash")
+  requests        FundiRequest[]
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@index([trade])
+  @@index([area])
+  @@index([verified])
+  @@map("fundis")
+}
+
+// A customer's request for a specific fundi to take on a job.
+model FundiRequest {
+  id            String             @id @default(uuid())
+  fundiId       String             @map("fundi_id")
+  fundi         Fundi              @relation(fields: [fundiId], references: [id], onDelete: Cascade)
+  customerId    String?            @map("customer_id") // set when a logged-in customer submitted it
+  customer      Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName  String             @map("customer_name")
+  customerPhone String             @map("customer_phone")
+  area          String // where the job is
+  services      String[]           @default([]) // which of the fundi's services were requested
+  description   String // what the customer needs done
+  status        FundiRequestStatus @default(pending)
+  respondedAt   DateTime?          @map("responded_at") // when the fundi accepted/rejected
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@index([fundiId])
+  @@index([customerId])
+  @@index([area])
+  @@map("fundi_requests")
+}
+
+// A buyer's request to view a specific property. The admin confirms a time and
+// coordinates the viewing offline.
+model ViewingRequest {
+  id            String               @id @default(uuid())
+  listingId     String               @map("listing_id")
+  listing       Listing              @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  customerId    String?              @map("customer_id") // set when a logged-in customer submitted it
+  customer      Customer?            @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName  String               @map("customer_name")
+  customerPhone String               @map("customer_phone")
+  preferredDate DateTime             @map("preferred_date") // buyer's requested date/time
+  scheduledDate DateTime?            @map("scheduled_date") // admin-confirmed date/time
+  notes         String? // anything the buyer wants the admin to know
+  status        ViewingRequestStatus @default(pending)
+  createdAt     DateTime             @default(now()) @map("created_at")
+  updatedAt     DateTime             @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@index([listingId])
+  @@index([customerId])
+  @@map("viewing_requests")
+}
+
+// A buyer lead: what someone wants to buy. The admin matches it against current
+// or future listings.
+model BuyerLead {
+  id             String          @id @default(uuid())
+  listingType    ListingType     @map("listing_type") // land or house
+  customerId     String?         @map("customer_id") // set when a logged-in customer submitted it
+  customer       Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName   String          @map("customer_name")
+  customerPhone  String          @map("customer_phone")
+  areaPreference String          @map("area_preference")
+  budgetMin      Decimal?        @db.Decimal(14, 2) @map("budget_min")
+  budgetMax      Decimal?        @db.Decimal(14, 2) @map("budget_max")
+  sizePreference String?         @map("size_preference") // free text, e.g. "3 bed" / "600 sqm"
+  notes          String?
+  status         BuyerLeadStatus @default(new)
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@index([listingType])
+  @@index([customerId])
+  @@map("buyer_leads")
+}

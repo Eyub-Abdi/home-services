@@ -1,0 +1,43 @@
+name: zanzibar_mobile
+description: "Zanzibar — buy land & houses and hire trusted fundis. Customer & fundi mobile app."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.10.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+
+  # State management & DI
+  flutter_riverpod: ^2.6.1
+
+  # Navigation
+  go_router: ^14.6.2
+
+  # Networking
+  dio: ^5.7.0
+
+  # Secure token storage
+  flutter_secure_storage: ^9.2.4
+
+  # Typography (Inter, matching the web design system)
+  google_fonts: ^6.2.1
+
+  # Formatting (currency, dates)
+  intl: ^0.20.2
+
+  # Remote images with caching + placeholders
+  cached_network_image: ^3.4.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
